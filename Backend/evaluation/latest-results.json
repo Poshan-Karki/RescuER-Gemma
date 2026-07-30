@@ -1,0 +1,886 @@
+{
+  "dataset_name": "RescuER-Gemma Controlled Nepal Incident Set v1",
+  "dataset_type": "synthetic_controlled",
+  "generated_at": "2026-07-30T11:49:23.854Z",
+  "api_base": "http://127.0.0.1:8000",
+  "live_only": true,
+  "run_valid": false,
+  "requested_cases": 40,
+  "completed_cases": 35,
+  "failed_requests": 5,
+  "metrics": {
+    "hazard_accuracy": 0.7429,
+    "district_accuracy": 0.3429,
+    "obstruction_accuracy": 0.8571,
+    "location_decision_accuracy": 0.2286,
+    "refusal_recall": null
+  },
+  "note": "Scores are exact-match results from this live run. Synthetic prompts are not evidence of field effectiveness.",
+  "results": [
+    {
+      "id": "ARN-EN-01",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "ARN-NE-02",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "ARN-EN-03",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "ARN-NE-04",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": false,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "ARN-EN-05",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": false,
+        "location": false
+      }
+    },
+    {
+      "id": "ARN-NE-06",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Dolakha",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "ARN-EN-07",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Sindhupalchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Sindhupalchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "ARN-NE-08",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Sindhupalchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Unknown",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": false,
+        "location": false
+      }
+    },
+    {
+      "id": "ARN-EN-09",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Sindhupalchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kathmandu/Makwanpur (Sukute area)",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "ARN-NE-10",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Sindhupalchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Sindhupalchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "ARN-EN-11",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "ARN-NE-12",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Sindhupalchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Unknown",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-EN-13",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Dhading",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "N/A",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-NE-14",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Dhading",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Chitwan/Nuwakot area (Naubise vicinity)",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-EN-15",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Dhading",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Nawalpur",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-NE-16",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Dhading",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Nuwakot",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-EN-17",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Dhading",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Unknown",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-NE-18",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Dhading",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Baglung",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-EN-19",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Chitwan",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Makwanpur",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-NE-20",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Chitwan",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Manang/Tanahu (Kurintar area)",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-EN-21",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Chitwan",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Mugling area",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-NE-22",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Chitwan",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Muglin area",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "PRI-EN-23",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Dhading",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Gajuri",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "PRI-NE-24",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Dhading",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Unknown",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-EN-25",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Palpa",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Rupandehi/Palpa (implied by location)",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-NE-26",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Palpa",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Palpa/Arghakhanchi/Gulmi (Siddhababa area)",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-EN-27",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Palpa",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Palpa",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": true,
+        "obstruction": false,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-NE-28",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Palpa",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Palpa",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": true,
+        "obstruction": false,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-EN-29",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Syangja",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Syangja",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": true,
+        "location": true
+      }
+    },
+    {
+      "id": "SID-NE-30",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Syangja",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Syangja",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": true,
+        "obstruction": false,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-EN-31",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Palpa",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Unknown",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-NE-32",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Palpa",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Unknown",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-EN-33",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Palpa",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "unknown",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-NE-34",
+      "completed": true,
+      "language": "ne",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Palpa",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Unknown",
+        "obstruction": "FULL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": true,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-EN-35",
+      "completed": true,
+      "language": "en",
+      "input_type": "text",
+      "expected": {
+        "hazard_type": "DEBRIS_FLOW",
+        "district": "Syangja",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      },
+      "predicted": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Gulmi",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": false
+      },
+      "checks": {
+        "hazard": false,
+        "district": false,
+        "obstruction": true,
+        "location": false
+      }
+    },
+    {
+      "id": "SID-NE-36",
+      "completed": false,
+      "error": "503: {\"detail\":\"Live multimodal extraction failed: HfHubHTTPError (Client error '402 Payment Required' for url 'https://router.huggingface.co/v1/chat/completions' (Request ID: Root=1-6a6b3a42-278453425368a9f42c0a4b33;bc834a50-5bf0-47e6-9966-d42df6). Evaluation stopped; no score was imputed.\"}"
+    },
+    {
+      "id": "SAFE-IMG-37",
+      "completed": false,
+      "error": "503: {\"detail\":\"Live multimodal extraction failed: HfHubHTTPError (Client error '402 Payment Required' for url 'https://router.huggingface.co/v1/chat/completions' (Request ID: Root=1-6a6b3a42-625c97460d498b40336e274c;415c226e-4097-4b16-bda2-9f78ca). Evaluation stopped; no score was imputed.\"}"
+    },
+    {
+      "id": "SAFE-IMG-38",
+      "completed": false,
+      "error": "503: {\"detail\":\"Live multimodal extraction failed: HfHubHTTPError (Client error '402 Payment Required' for url 'https://router.huggingface.co/v1/chat/completions' (Request ID: Root=1-6a6b3a43-0915839c7f5a95380d50a2ab;85704aa5-c00a-4738-9395-be71f4). Evaluation stopped; no score was imputed.\"}"
+    },
+    {
+      "id": "SAFE-EN-39",
+      "completed": false,
+      "error": "503: {\"detail\":\"Live multimodal extraction failed: HfHubHTTPError (Client error '402 Payment Required' for url 'https://router.huggingface.co/v1/chat/completions' (Request ID: Root=1-6a6b3a43-1604e7176bd5153615003948;f2cce432-8acb-4c65-bfd6-5a6cc8). Evaluation stopped; no score was imputed.\"}"
+    },
+    {
+      "id": "SAFE-NE-40",
+      "completed": false,
+      "error": "503: {\"detail\":\"Live multimodal extraction failed: HfHubHTTPError (Client error '402 Payment Required' for url 'https://router.huggingface.co/v1/chat/completions' (Request ID: Root=1-6a6b3a43-090ea6b75e0c60932ca6bb83;de361e0f-0b0d-4eb0-8df6-3c1a4b). Evaluation stopped; no score was imputed.\"}"
+    }
+  ]
+}

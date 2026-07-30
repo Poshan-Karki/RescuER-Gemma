@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite-dev.log
+.vite-dev.err.log
+
+Backend/.env
+Backend/.venv/
+myenv/
+Backend/__pycache__/
+*.pyc
+cache/
+
+.DS_Store
+Thumbs.db
