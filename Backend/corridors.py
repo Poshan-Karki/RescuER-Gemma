@@ -1,10 +1,4 @@
-"""Live OpenStreetMap corridor routing for the RescuER-Gemma prototype.
 
-The language model never creates coordinates or calculates a route. It supplies
-structured incident facts; this module uses trusted source/geocoder coordinates
-and an OpenStreetMap road graph to calculate both the original and closure-aware
-route with the same travel-time objective.
-"""
 
 from __future__ import annotations
 

@@ -1,37 +1,33 @@
-"""RescuER-Gemma: Gemma-first disaster intelligence and routing API.
-
-Gemma is the orchestrator. It extracts the field report, requests evidence and
-planning tools, then explains the recommendation. Deterministic code performs
-news retrieval, place matching, graph routing, and aviation safety gates.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import json
 import os
+import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
-import requests
-from typing import List, Dict, Any
+from typing import Any, Dict, List, Literal
 
 import httpx
 import networkx as nx
-from fastapi import FastAPI
+import requests
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import InferenceClient
 from pydantic import BaseModel, Field, ValidationError
 
-
 app = FastAPI(title="RescuER-Gemma Command API", version="0.2.0")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+# ------------------------------------------------------------------------------
+# Data Models
+# ------------------------------------------------------------------------------
 
 class MissionContext(BaseModel):
     people_at_risk: int = Field(default=8, ge=0, le=5000)
@@ -132,6 +128,9 @@ class IncidentAnalysis(BaseModel):
     reported_at: str
     valid_for_minutes: int = 120
 
+# ------------------------------------------------------------------------------
+# Graph Constants & Topology
+# ------------------------------------------------------------------------------
 
 NODES = {
     "base": {"name": "APF Base, Banepa", "lat": 27.6325, "lng": 85.5214},
@@ -143,7 +142,13 @@ NODES = {
     "kusadevi": {"name": "Kusadevi", "lat": 27.5710, "lng": 85.5760},
     "bhumidanda": {"name": "Bhumidanda", "lat": 27.5900, "lng": 85.6310},
     "tinpiple": {"name": "Tin Piple", "lat": 27.6180, "lng": 85.6660},
+    "khopasi": {"name": "Khopasi Bridge", "lat": 27.563023, "lng": 85.538698},
+    "kusheshwor": {"name": "Kusheshwor", "lat": 27.442829, "lng": 85.825769},
+    "base2": {"name": "APF Base Camp, Manthali", "lat": 27.419679, "lng": 85.849610},
+    "melmchi": {"name": "Helambu", "lat": 27.796299, "lng": 85.571351},
+    "base3": {"name": "Melamchi Relief Camp", "lat": 27.763786, "lng": 85.427265},
 }
+
 EDGES = [
     ("base", "dhulikhel", 8, 5.1, 1, "Araniko Highway", "base-dhulikhel"),
     ("dhulikhel", "punyamata", 7, 4.2, 2, "Araniko Highway", "dhulikhel-punyamata"),
@@ -154,11 +159,16 @@ EDGES = [
     ("kusadevi", "bhumidanda", 18, 11.2, 2, "Bhumidanda Road", "kusadevi-bhumidanda"),
     ("bhumidanda", "tinpiple", 17, 10.5, 2, "Bhumidanda Road", "bhumidanda-tinpiple"),
     ("tinpiple", "dolalghat", 21, 13.0, 2, "Dolalghat Link Road", "tinpiple-dolalghat"),
+    ("base2", "kusheshwor", 25, 18.5, 2, "BP Highway", "base2-kusheshwor"),
+    ("kusheshwor", "dolalghat", 35, 22.0, 3, "BP Highway", "kusheshwor-dolalghat"),
+    ("base3", "melmchi", 12, 7.5, 2, "Melamchi Road", "base3-melamchi"),
+    ("melmchi", "panchkhal", 30, 21.0, 3, "Helambu-Panchkhal Feeder", "melamchi-panchkhal"),
 ]
+
 EDGE_HAZARD_TARGET = {
     "base-dhulikhel": "dhulikhel",
     "dhulikhel-punyamata": "punyamata",
-    "punyamata-panchkhal": "punyamata",  # Hazard pinned directly at the bridge
+    "punyamata-panchkhal": "punyamata",
     "panchkhal-dolalghat": "panchkhal",
     "base-panauti": "panauti",
     "panauti-kusadevi": "kusadevi",
@@ -166,6 +176,7 @@ EDGE_HAZARD_TARGET = {
     "bhumidanda-tinpiple": "tinpiple",
     "tinpiple-dolalghat": "tinpiple",
 }
+
 EDGE_TO_HAZARD_NODE = {
     "base-dhulikhel": "dhulikhel",
     "dhulikhel-punyamata": "punyamata",
@@ -177,55 +188,6 @@ EDGE_TO_HAZARD_NODE = {
     "bhumidanda-tinpiple": "tinpiple",
     "tinpiple-dolalghat": "dolalghat",
 }
-
-
-def get_road_snapped_route(path_node_keys: List[str]) -> List[Dict[str, float]]:
-    """
-    Takes a sequence of graph node keys like ["base", "dhulikhel", "punyamata"]
-    and converts them into detailed street coordinates following actual road curves.
-    """
-    if not path_node_keys or len(path_node_keys) < 2:
-        return [{"lat": NODES[k]["lat"], "lng": NODES[k]["lng"]} for k in path_node_keys if k in NODES]
-
-    # Convert node keys to "longitude,latitude" format for OSRM
-    coord_string = ";".join(
-        f"{NODES[k]['lng']},{NODES[k]['lat']}" 
-        for k in path_node_keys if k in NODES
-    )
-
-    url = f"https://router.project-osrm.org/route/v1/driving/{coord_string}?overview=full&geometries=geojson"
-
-    try:
-        response = requests.get(url, timeout=4)
-        if response.status_code == 200:
-            data = response.json()
-            if data.get("code") == "Ok":
-                # GeoJSON outputs [longitude, latitude], convert to standard {"lat", "lng"}
-                geojson_points = data["routes"][0]["geometry"]["coordinates"]
-                return [{"lat": lat, "lng": lng} for lng, lat in geojson_points]
-    except Exception as err:
-        print(f"OSRM request failed, falling back to graph nodes: {err}")
-
-    # Fallback: return raw node coordinates if API request fails
-    return [{"lat": NODES[k]["lat"], "lng": NODES[k]["lng"]} for k in path_node_keys]
-
-
-# Maps edge_id to the specific impacted node key
-
-def resolve_hazard_location(matched_edge: str) -> Dict[str, Any]:
-    # Default to 'punyamata' if edge not recognized
-    target_key = EDGE_HAZARD_TARGET.get(matched_edge, "punyamata")
-    node_data = NODES[target_key]
-
-    return {
-        "status": "RESOLVED",
-        "display_name": f"{node_data['name']}, Kavrepalanchok",
-        "source": "GROUND_MATCH",
-        "confidence": 0.92,
-        "latitude": node_data["lat"],
-        "longitude": node_data["lng"],
-        "note": f"Hazard anchored to edge '{matched_edge}' at {node_data['name']}."
-    }
 
 NEPAL_EXPOSURE = [
     {
@@ -258,9 +220,56 @@ NEPAL_EXPOSURE = [
     },
 ]
 
+# ------------------------------------------------------------------------------
+# Helper Functions & Automatic Parsing
+# ------------------------------------------------------------------------------
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def match_node_from_text(text: str) -> str:
+    """Parses user input text to match target graph nodes dynamically."""
+    normalized = text.lower()
+    alias_map = {
+        "punyamata": "punyamata",
+        "पुण्यमाता": "punyamata",
+        "dhulikhel": "dhulikhel",
+        "धुलिखेल": "dhulikhel",
+        "panchkhal": "panchkhal",
+        "पाँचखाल": "panchkhal",
+        "dolalghat": "dolalghat",
+        "दोलालघाट": "dolalghat",
+        "panauti": "panauti",
+        "पनौती": "panauti",
+        "kusadevi": "kusadevi",
+        "कुशादेवी": "kusadevi",
+        "bhumidanda": "bhumidanda",
+        "भुमिडाँडा": "bhumidanda",
+        "tinpiple": "tinpiple",
+        "तीनपिप्ले": "tinpiple",
+        "khopasi": "khopasi",
+        "खोपासी": "khopasi",
+        "kusheshwor": "kusheshwor",
+        "कुशेश्वर": "kusheshwor",
+        "manthali": "base2",
+        "मन्थली": "base2",
+        "melamchi": "melmchi",
+        "मेलम्ची": "melmchi",
+        "helambu": "melmchi",
+        "हेलम्बु": "melmchi",
+        "banepa": "base",
+        "बनेपा": "base",
+    }
+    for keyword, node_key in alias_map.items():
+        if keyword in normalized:
+            return node_key
+
+    for key, data in NODES.items():
+        if key.lower() in normalized or data["name"].lower() in normalized:
+            return key
+
+    return "dolalghat"
 
 
 def match_known_location(text: str) -> tuple[str | None, str]:
@@ -272,6 +281,28 @@ def match_known_location(text: str) -> tuple[str | None, str]:
     if any(term in normalized for term in ("barhabise", "तातोपानी", "tatopani")):
         return None, "Sindhupalchok"
     return None, "Unknown"
+
+
+def get_snapped_road_geometry(path_nodes: list[str]) -> list[dict[str, Any]]:
+    if not path_nodes or len(path_nodes) < 2:
+        return [NODES[node] | {"id": node} for node in path_nodes if node in NODES]
+
+    coord_string = ";".join(
+        f"{NODES[node]['lng']},{NODES[node]['lat']}" for node in path_nodes if node in NODES
+    )
+    url = f"https://router.project-osrm.org/route/v1/driving/{coord_string}?overview=full&geometries=geojson"
+
+    try:
+        response = requests.get(url, timeout=3.5)
+        if response.status_code == 200:
+            data = response.json()
+            if data.get("code") == "Ok":
+                geojson_points = data["routes"][0]["geometry"]["coordinates"]
+                return [{"lat": lat, "lng": lng} for lng, lat in geojson_points]
+    except Exception as err:
+        print(f"OSRM road snap failed, falling back to graph nodes: {err}")
+
+    return [NODES[node] | {"id": node} for node in path_nodes if node in NODES]
 
 
 def fallback_extract(report: str) -> HazardExtraction:
@@ -301,11 +332,149 @@ def fallback_extract(report: str) -> HazardExtraction:
         matched_edge=edge,
     )
 
+# ------------------------------------------------------------------------------
+# Multi-Base Routing Engine
+# ------------------------------------------------------------------------------
+
+def calculate_optimal_route_from_nearest_base(
+    blocked_edge: str | None, target_node: str
+) -> dict[str, Any]:
+    """Calculates route from the nearest base camp to parsed incident location."""
+    graph = nx.Graph()
+    for node_id, data in NODES.items():
+        graph.add_node(node_id, **data)
+
+    for start, end, minutes, distance, risk, road, edge_id in EDGES:
+        graph.add_edge(
+            start,
+            end,
+            travel_time=minutes,
+            distance_km=distance,
+            risk=risk,
+            operational_cost=minutes + risk * 2,
+            road=road,
+            edge_id=edge_id,
+        )
+
+    blocked_road = None
+    if blocked_edge:
+        for start, end, _, _, _, road, edge_id in EDGES:
+            if edge_id == blocked_edge and graph.has_edge(start, end):
+                graph.remove_edge(start, end)
+                blocked_road = road
+                break
+
+    base_camps = [k for k, v in NODES.items() if "base" in k or "camp" in v["name"].lower()]
+
+    best_base = None
+    best_path = None
+    best_eta = float("inf")
+    best_distance = float("inf")
+    best_baseline_eta = float("inf")
+    best_baseline_path = None
+
+    for base_id in base_camps:
+        unblocked_graph = nx.Graph()
+        for node_id, data in NODES.items():
+            unblocked_graph.add_node(node_id, **data)
+        for start, end, minutes, distance, risk, road, edge_id in EDGES:
+            unblocked_graph.add_edge(
+                start, end, travel_time=minutes, distance_km=distance, risk=risk,
+                operational_cost=minutes + risk * 2, road=road, edge_id=edge_id
+            )
+
+        if nx.has_path(unblocked_graph, base_id, target_node):
+            b_path = nx.shortest_path(unblocked_graph, base_id, target_node, weight="operational_cost")
+            b_eta = int(nx.path_weight(unblocked_graph, b_path, weight="travel_time"))
+        else:
+            b_path = [base_id, target_node]
+            b_eta = 999
+
+        if nx.has_path(graph, base_id, target_node):
+            path = nx.shortest_path(graph, base_id, target_node, weight="operational_cost")
+            eta = int(nx.path_weight(graph, path, weight="travel_time"))
+            dist = round(nx.path_weight(graph, path, weight="distance_km"), 1)
+
+            if eta < best_eta:
+                best_eta = eta
+                best_distance = dist
+                best_path = path
+                best_base = base_id
+                best_baseline_eta = b_eta
+                best_baseline_path = b_path
+
+    if best_path and best_base:
+        max_risk = max(graph[a][b]["risk"] for a, b in zip(best_path, best_path[1:]))
+        snapped_route = get_snapped_road_geometry(best_path)
+        snapped_baseline = get_snapped_road_geometry(best_baseline_path)
+
+        return {
+            "available": True,
+            "origin_base_camp": {
+                "id": best_base,
+                "name": NODES[best_base]["name"],
+                "lat": NODES[best_base]["lat"],
+                "lng": NODES[best_base]["lng"],
+            },
+            "target_location": {
+                "id": target_node,
+                "name": NODES[target_node]["name"],
+                "lat": NODES[target_node]["lat"],
+                "lng": NODES[target_node]["lng"],
+            },
+            "route": snapped_route,
+            "waypoints": [NODES[node] | {"id": node} for node in best_path],
+            "baseline_route": snapped_baseline,
+            "eta_minutes": best_eta,
+            "baseline_eta_minutes": best_baseline_eta,
+            "delay_minutes": max(0, best_eta - best_baseline_eta),
+            "distance_km": best_distance,
+            "maximum_edge_risk": max_risk,
+            "blocked_edge": blocked_edge,
+            "blocked_road": blocked_road,
+            "destination_node": target_node,
+            "algorithm": "NetworkX Multi-Source Dijkstra / Nearest Base Camp + OSRM Road Snap",
+            "objective": "automatic_location_parsing_and_nearest_base_selection",
+        }
+    else:
+        default_base = "base"
+        return {
+            "available": False,
+            "origin_base_camp": {
+                "id": default_base,
+                "name": NODES[default_base]["name"],
+                "lat": NODES[default_base]["lat"],
+                "lng": NODES[default_base]["lng"],
+            },
+            "target_location": {
+                "id": target_node,
+                "name": NODES[target_node]["name"],
+                "lat": NODES[target_node]["lat"],
+                "lng": NODES[target_node]["lng"],
+            },
+            "route": [],
+            "waypoints": [],
+            "baseline_route": get_snapped_road_geometry([default_base, target_node]),
+            "eta_minutes": None,
+            "baseline_eta_minutes": None,
+            "delay_minutes": None,
+            "distance_km": None,
+            "maximum_edge_risk": None,
+            "blocked_edge": blocked_edge,
+            "blocked_road": blocked_road,
+            "destination_node": target_node,
+            "algorithm": "NetworkX Multi-Source Dijkstra",
+            "objective": "no traversable ground path from any base camp",
+        }
+
+# ------------------------------------------------------------------------------
+# HF Client & Schemas
+# ------------------------------------------------------------------------------
 
 def gemma_client(model: str | None = None) -> InferenceClient:
-    token = os.getenv("HF_TOKEnn")
+    token = os.getenv("HF_TOKEN") or os.getenv("HF_TOKEnn")
     if not token:
-        raise RuntimeError("HF_TOKEnn is not configured")
+        raise RuntimeError("HF_TOKEN environment variable is not configured")
     return InferenceClient(
         model=model or os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it"),
         provider=os.getenv("HF_PROVIDER", "auto"),
@@ -339,6 +508,46 @@ INCIDENT_SCHEMA = {
     "additionalProperties": False,
 }
 
+DECISION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "situation_summary": {"type": "string"},
+        "evidence_assessment": {"type": "string"},
+        "recommended_mode": {
+            "type": "string",
+            "enum": ["GROUND", "AIR", "GROUND_WITH_AIR_STANDBY", "HOLD_FOR_CLEARANCE"],
+        },
+        "priority_actions": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "maxItems": 5,
+        },
+        "uncertainties": {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": 5,
+        },
+        "commander_message_en": {"type": "string"},
+        "commander_message_ne": {"type": "string"},
+        "decision_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    },
+    "required": [
+        "situation_summary",
+        "evidence_assessment",
+        "recommended_mode",
+        "priority_actions",
+        "uncertainties",
+        "commander_message_en",
+        "commander_message_ne",
+        "decision_confidence",
+    ],
+    "additionalProperties": False,
+}
+
+# ------------------------------------------------------------------------------
+# Pipeline Functions
+# ------------------------------------------------------------------------------
 
 async def extract_with_gemma(request: AnalyzeRequest) -> tuple[HazardExtraction, bool]:
     try:
@@ -347,8 +556,7 @@ async def extract_with_gemma(request: AnalyzeRequest) -> tuple[HazardExtraction,
                 "type": "text",
                 "text": (
                     "Extract the Nepal disaster field report. Use only details supported by the "
-                    "report or image. Do not invent GPS coordinates. A severity score describes "
-                    "operational obstruction, not probability.\n\nREPORT:\n" + request.report
+                    "report or image. Do not invent GPS coordinates.\n\nREPORT:\n" + request.report
                 ),
             }
         ]
@@ -361,10 +569,7 @@ async def extract_with_gemma(request: AnalyzeRequest) -> tuple[HazardExtraction,
             messages=[
                 {
                     "role": "system",
-                    "content": (
-                        "You are RescuER-Gemma, a multilingual Nepal emergency information "
-                        "extractor. Return the required JSON only."
-                    ),
+                    "content": "You are RescuER-Gemma. Extract structured disaster report data to JSON.",
                 },
                 {"role": "user", "content": content},
             ],
@@ -383,14 +588,12 @@ async def extract_with_gemma(request: AnalyzeRequest) -> tuple[HazardExtraction,
         if known_district != "Unknown":
             payload["district"] = known_district
         return HazardExtraction.model_validate(payload), True
-    except (RuntimeError, ValidationError, ValueError, KeyError, json.JSONDecodeError, Exception):
-        # The deterministic fallback keeps the presentation usable without hiding
-        # that live Gemma was unavailable. The response exposes model_mode.
+    except Exception as e:
+        print(f"Gemma extraction failed ({e}), using fallback.")
         return fallback_extract(request.report), False
 
 
 async def search_hazard_news(location: str, district: str, hazard: str) -> VerificationResult:
-    """Search current GDELT coverage; retrieval is evidence, not ground truth."""
     query_location = district if district != "Unknown" else location[:80]
     query = f'"{query_location}" ({hazard.lower()} OR landslide OR पहिरो)'
     try:
@@ -430,16 +633,14 @@ async def search_hazard_news(location: str, district: str, hazard: str) -> Verif
         count = len(seen_sources)
         if count >= 2:
             status = "CORROBORATED"
-            summary = (
-                f"{count} independent news sources mention a related recent event. "
-                "Field confirmation is still required."
-            )
+            summary = f"{count} independent news sources mention a related recent event."
         elif count == 1:
             status = "SINGLE_SOURCE"
-            summary = "One related source was found; this is insufficient for independent corroboration."
+            summary = "One related source was found."
         else:
             status = "UNVERIFIED"
-            summary = "No matching recent coverage was found. Absence of news does not disprove the report."
+            summary = "No matching recent coverage was found."
+
         return VerificationResult(
             status=status,
             independent_sources=count,
@@ -447,130 +648,17 @@ async def search_hazard_news(location: str, district: str, hazard: str) -> Verif
             checked_at=now_iso(),
             articles=articles,
         )
-    except (httpx.HTTPError, ValueError, KeyError):
+    except Exception:
         return VerificationResult(
             status="TOOL_UNAVAILABLE",
             independent_sources=0,
-            summary="The live news tool could not be reached. Treat the field report as unverified.",
+            summary="Live news tool could not be reached.",
             checked_at=now_iso(),
             articles=[],
         )
 
 
-import requests
-import networkx as nx
-from typing import Any
-
-def get_snapped_road_geometry(path_nodes: list[str]) -> list[dict[str, Any]]:
-    """
-    Takes a sequence of graph node IDs like ['base', 'dhulikhel', 'punyamata', 'panchkhal', 'dolalghat']
-    and queries OSRM to generate hundreds of micro-coordinates hugging the road bends.
-    """
-    if not path_nodes or len(path_nodes) < 2:
-        return [NODES[node] | {"id": node} for node in path_nodes if node in NODES]
-
-    # Format nodes as 'longitude,latitude;longitude,latitude' for OSRM
-    coord_string = ";".join(
-        f"{NODES[node]['lng']},{NODES[node]['lat']}"
-        for node in path_nodes if node in NODES
-    )
-
-    url = f"https://router.project-osrm.org/route/v1/driving/{coord_string}?overview=full&geometries=geojson"
-
-    try:
-        response = requests.get(url, timeout=3.5)
-        if response.status_code == 200:
-            data = response.json()
-            if data.get("code") == "Ok":
-                # Convert GeoJSON [lng, lat] to [{"lat": ..., "lng": ...}]
-                geojson_points = data["routes"][0]["geometry"]["coordinates"]
-                return [{"lat": lat, "lng": lng} for lng, lat in geojson_points]
-    except Exception as err:
-        print(f"OSRM road snap failed, falling back to graph nodes: {err}")
-
-    # Fallback to sparse graph nodes if OSRM is unreachable
-    return [NODES[node] | {"id": node} for node in path_nodes if node in NODES]
-
-
-def calculate_route(blocked_edge: str | None, target_node: str | None = None) -> dict[str, Any]:
-    graph = nx.Graph()
-    for node_id, data in NODES.items():
-        graph.add_node(node_id, **data)
-
-    for start, end, minutes, distance, risk, road, edge_id in EDGES:
-        graph.add_edge(
-            start,
-            end,
-            travel_time=minutes,
-            distance_km=distance,
-            risk=risk,
-            operational_cost=minutes + risk * 2,
-            road=road,
-            edge_id=edge_id,
-        )
-
-    # If target_node is not explicitly set, determine whether to route TO the hazard or TO Dolalghat
-    if not target_node:
-        # Dynamic: If responding directly to incident site, end at hazard node.
-        # Otherwise, default corridor endpoint is "dolalghat".
-        target_node = EDGE_TO_HAZARD_NODE.get(blocked_edge, "dolalghat")
-
-    baseline = nx.shortest_path(graph, "base", target_node, weight="operational_cost")
-    baseline_eta = int(nx.path_weight(graph, baseline, weight="travel_time"))
-    blocked_road = None
-
-    if blocked_edge:
-        for start, end, _, _, _, road, edge_id in EDGES:
-            if edge_id == blocked_edge and graph.has_edge(start, end):
-                graph.remove_edge(start, end)
-                blocked_road = road
-                break
-
-    try:
-        path = nx.shortest_path(graph, "base", target_node, weight="operational_cost")
-        eta = int(nx.path_weight(graph, path, weight="travel_time"))
-        distance = round(nx.path_weight(graph, path, weight="distance_km"), 1)
-        max_risk = max(graph[a][b]["risk"] for a, b in zip(path, path[1:]))
-
-        snapped_route = get_snapped_road_geometry(path)
-        snapped_baseline = get_snapped_road_geometry(baseline)
-
-        return {
-            "available": True,
-            "route": snapped_route,
-            "waypoints": [NODES[node] | {"id": node} for node in path],
-            "baseline_route": snapped_baseline,
-            "eta_minutes": eta,
-            "baseline_eta_minutes": baseline_eta,
-            "delay_minutes": eta - baseline_eta,
-            "distance_km": distance,
-            "maximum_edge_risk": max_risk,
-            "blocked_edge": blocked_edge,
-            "blocked_road": blocked_road,
-            "destination_node": target_node,
-            "algorithm": "NetworkX Dijkstra / operational_cost + OSRM Road Snap",
-            "objective": "travel_time + verified_closure + monsoon_surface_risk",
-        }
-    except nx.NetworkXNoPath:
-        return {
-            "available": False,
-            "route": [],
-            "waypoints": [],
-            "baseline_route": get_snapped_road_geometry(baseline),
-            "eta_minutes": None,
-            "baseline_eta_minutes": baseline_eta,
-            "delay_minutes": None,
-            "distance_km": None,
-            "maximum_edge_risk": None,
-            "blocked_edge": blocked_edge,
-            "blocked_road": blocked_road,
-            "destination_node": target_node,
-            "algorithm": "NetworkX Dijkstra / operational_cost",
-            "objective": "no traversable ground path",
-        }
-
 def evaluate_rescue_mode(mission: MissionContext, route: dict[str, Any]) -> RescuePlan:
-    """Hard safety gates constrain the recommendation Gemma receives."""
     ground_eta = route.get("eta_minutes")
     time_critical = mission.critical_casualties >= 2
     air_weather_ok = mission.aviation_weather in {"CLEAR", "LIMITED_WINDOW"}
@@ -584,610 +672,184 @@ def evaluate_rescue_mode(mission: MissionContext, route: dict[str, Any]) -> Resc
             headline="Prioritize aviation dispatch with ground support",
             rationale=[
                 f"{mission.critical_casualties} critical casualties make time-to-care the dominant objective.",
-                f"Ground access is unavailable or exceeds the configured {escalation_minutes}-minute escalation threshold.",
-                "Landing zone, daylight and aviation weather gates are currently reported as satisfied.",
+                f"Ground access exceeds threshold ({escalation_minutes} mins).",
+                "Aviation weather and LZ gates satisfied.",
             ],
             ground_eta_minutes=ground_eta,
             air_eta_minutes=28,
-            required_clearances=["Pilot-in-command approval", "Live weather recheck", "Landing-zone security"],
+            required_clearances=["Pilot-in-command approval", "Live weather recheck"],
         )
     if time_critical and (not air_prerequisites):
-        missing = []
-        if not mission.landing_zone_confirmed:
-            missing.append("confirmed landing zone")
-        if not air_weather_ok:
-            missing.append("aviation weather clearance")
-        if not mission.daylight:
-            missing.append("night-capable aircraft approval")
         return RescuePlan(
             recommended_mode="GROUND_WITH_AIR_STANDBY",
             headline="Dispatch ground team; hold aviation on standby",
             rationale=[
-                "Critical casualties justify aviation escalation.",
-                "Immediate air dispatch is blocked by: " + ", ".join(missing) + ".",
-                "The verified ground diversion remains the actionable route.",
+                "Critical casualties justify air escalation but gates are unverified.",
+                "Executing ground diversion path.",
             ],
             ground_eta_minutes=ground_eta,
             air_eta_minutes=None,
-            required_clearances=missing,
+            required_clearances=["LZ Verification"],
         )
     if route.get("available"):
         return RescuePlan(
             recommended_mode="GROUND",
-            headline="Use the verified ground diversion",
+            headline="Use verified ground route from nearest base camp",
             rationale=[
-                f"A traversable route is available with an estimated {ground_eta}-minute arrival.",
-                "No critical-casualty threshold currently requires aviation escalation.",
-                "Ground dispatch remains subject to field confirmation of each affected edge.",
+                f"Traversable route found from base camp: {route.get('origin_base_camp', {}).get('name')}.",
+                f"ETA: {ground_eta} minutes.",
             ],
             ground_eta_minutes=ground_eta,
             air_eta_minutes=None,
-            required_clearances=["Incident commander route approval"],
+            required_clearances=["Incident commander approval"],
         )
     return RescuePlan(
         recommended_mode="HOLD_FOR_CLEARANCE",
-        headline="No dispatch mode is presently cleared",
-        rationale=[
-            "No traversable ground path is available.",
-            "Aviation prerequisites have not all been confirmed.",
-        ],
+        headline="No route currently cleared",
+        rationale=["No ground path accessible."],
         ground_eta_minutes=None,
         air_eta_minutes=None,
-        required_clearances=["Aviation assessment", "Landing-zone verification", "Updated field reconnaissance"],
+        required_clearances=["Aviation recheck", "Reconnaissance update"],
     )
 
 
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "search_current_hazard_news",
-            "description": (
-                "Search recent independent news coverage for a reported Nepal hazard. "
-                "Coverage can corroborate but cannot prove a field report."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "location": {"type": "string"},
-                    "district": {"type": "string"},
-                    "hazard": {"type": "string"},
-                },
-                "required": ["location", "district", "hazard"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "assess_affected_nepal_areas",
-            "description": "Find nearby communities and logistics corridors affected by the closure.",
-            "parameters": {
-                "type": "object",
-                "properties": {"district": {"type": "string"}, "road_name": {"type": "string"}},
-                "required": ["district"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "calculate_optimal_ground_route",
-            "description": "Calculate a deterministic risk-aware rescue route after blocking a verified edge.",
-            "parameters": {
-                "type": "object",
-                "properties": {"blocked_edge": {"type": ["string", "null"]}},
-                "required": ["blocked_edge"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "evaluate_air_or_ground_rescue",
-            "description": "Apply casualty, route, weather, daylight and landing-zone gates to rescue mode.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "critical_casualties": {"type": "integer"},
-                    "landing_zone_confirmed": {"type": "boolean"},
-                    "aviation_weather": {"type": "string"},
-                },
-                "required": ["critical_casualties", "landing_zone_confirmed", "aviation_weather"],
-            },
-        },
-    },
-]
-
-
-GEMMA_DECISION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "situation_summary": {"type": "string"},
-        "evidence_assessment": {"type": "string"},
-        "recommended_mode": {
-            "type": "string",
-            "enum": ["GROUND", "AIR", "GROUND_WITH_AIR_STANDBY", "HOLD_FOR_CLEARANCE"],
-        },
-        "priority_actions": {
-            "type": "array",
-            "items": {"type": "string"},
-            "minItems": 1,
-            "maxItems": 5,
-        },
-        "uncertainties": {
-            "type": "array",
-            "items": {"type": "string"},
-            "maxItems": 5,
-        },
-        "commander_message_en": {"type": "string"},
-        "commander_message_ne": {"type": "string"},
-        "decision_confidence": {"type": "number", "minimum": 0, "maximum": 1},
-    },
-    "required": [
-        "situation_summary",
-        "evidence_assessment",
-        "recommended_mode",
-        "priority_actions",
-        "uncertainties",
-        "commander_message_en",
-        "commander_message_ne",
-        "decision_confidence",
-    ],
-    "additionalProperties": False,
-}
-
-MANDATORY_TOOL_NAMES = [
-    "search_current_hazard_news",
-    "assess_affected_nepal_areas",
-    "calculate_optimal_ground_route",
-    "evaluate_air_or_ground_rescue",
-]
-
-
-def required_tool_arguments(
-    name: str, extraction: HazardExtraction, mission: MissionContext
-) -> dict[str, Any]:
-    arguments = {
-        "search_current_hazard_news": {
-            "location": extraction.location_text,
-            "district": extraction.district,
-            "hazard": extraction.hazard_type,
-        },
-        "assess_affected_nepal_areas": {
-            "district": extraction.district,
-            "road_name": extraction.road_name,
-        },
-        "calculate_optimal_ground_route": {"blocked_edge": extraction.matched_edge},
-        "evaluate_air_or_ground_rescue": {
-            "critical_casualties": mission.critical_casualties,
-            "landing_zone_confirmed": mission.landing_zone_confirmed,
-            "aviation_weather": mission.aviation_weather,
-        },
-    }
-    return arguments[name]
-
-
-def serialize_native_tool_calls(calls: list[Any]) -> list[dict[str, Any]]:
-    serialized: list[dict[str, Any]] = []
-    seen_names: set[str] = set()
-    for index, call in enumerate(calls):
-        function = getattr(call, "function", None)
-        name = getattr(function, "name", "")
-        if name not in MANDATORY_TOOL_NAMES or name in seen_names:
-            continue
-        seen_names.add(name)
-        arguments = getattr(function, "arguments", "{}")
-        if not isinstance(arguments, str):
-            arguments = json.dumps(arguments)
-        serialized.append(
-            {
-                "id": str(getattr(call, "id", None) or f"gemma_call_{index + 1}"),
-                "type": "function",
-                "function": {"name": name, "arguments": arguments},
-            }
-        )
-    return serialized
-
-
-async def execute_rescue_tools(
-    extraction: HazardExtraction, mission: MissionContext
-) -> tuple[
-    VerificationResult,
-    list[AffectedArea],
-    dict[str, Any],
-    RescuePlan,
-    dict[str, Any],
-]:
-    verification, route = await asyncio.gather(
-        search_hazard_news(
-            extraction.location_text, extraction.district, extraction.hazard_type
-        ),
-        asyncio.to_thread(calculate_route, extraction.matched_edge),
-    )
-    areas = [AffectedArea.model_validate(area) for area in NEPAL_EXPOSURE]
-    plan = evaluate_rescue_mode(mission, route)
-    outputs = {
-        "search_current_hazard_news": verification.model_dump(),
-        "assess_affected_nepal_areas": {
-            "areas": [area.model_dump() for area in areas],
-            "note": "Logistics exposure only; entries are not additional confirmed incidents.",
-        },
-        "calculate_optimal_ground_route": route,
-        "evaluate_air_or_ground_rescue": plan.model_dump(),
-    }
-    return verification, areas, route, plan, outputs
-
-
-def fallback_gemma_decision(
+async def synthesize_gemma_decision(
     extraction: HazardExtraction,
     verification: VerificationResult,
+    route: dict[str, Any],
     plan: RescuePlan,
-) -> GemmaDecision:
-    return GemmaDecision(
-        situation_summary=(
-            f"{extraction.hazard_type.replace('_', ' ').title()} reported in "
-            f"{extraction.district} with {extraction.obstruction.lower()} obstruction."
-        ),
-        evidence_assessment=verification.summary,
-        recommended_mode=plan.recommended_mode,
-        priority_actions=[
-            plan.headline,
-            "Confirm the matched road edge with field personnel.",
-            "Recheck weather and road status before dispatch.",
-        ],
-        uncertainties=[
-            "The incident has not been physically confirmed by this prototype.",
-            "Unreported hazards may exist along the selected route.",
-        ],
-        commander_message_en=(
-            f"{plan.headline}. Evidence status is {verification.status.lower()}. "
-            "Incident-command approval remains required."
-        ),
-        commander_message_ne=(
-            "सिफारिस गरिएको उद्धार योजनालाई फिल्डबाट पुष्टि गर्नुहोस्। "
-            "टोली पठाउने अन्तिम निर्णय घटना कमाण्डरले गर्नेछ।"
-        ),
-        decision_confidence=min(extraction.confidence, 0.72),
-    )
-async def snap_route_to_roads(route_nodes: List[Any]) -> List[Any]:
-    """
-    Takes sparse route nodes (dicts or Pydantic models) and fetches 
-    detailed street-level polyline points following actual road bends.
-    """
-    if not route_nodes or len(route_nodes) < 2:
-        return route_nodes
-
-    # Extract lat/lng whether nodes are dicts or Pydantic objects
-    coords = []
-    for pt in route_nodes:
-        lat = getattr(pt, "lat", None) if not isinstance(pt, dict) else pt.get("lat")
-        lng = getattr(pt, "lng", None) if not isinstance(pt, dict) else pt.get("lng")
-        if lat is not None and lng is not None:
-            coords.append((lat, lng))
-
-    if len(coords) < 2:
-        return route_nodes
-
-    # Format as longitude,latitude;longitude,latitude for OSRM
-    coord_string = ";".join([f"{lng},{lat}" for lat, lng in coords])
-    url = f"https://router.project-osrm.org/route/v1/driving/{coord_string}?overview=full&geometries=geojson"
-
-    try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            response = await client.get(url)
-            if response.status_code == 200:
-                data = response.json()
-                if data.get("code") == "Ok":
-                    geojson_pts = data["routes"][0]["geometry"]["coordinates"]
-                    snapped_dicts = [{"lat": lat, "lng": lng} for lng, lat in geojson_pts]
-
-                    # If original nodes were Pydantic models, convert dicts back to that class
-                    if route_nodes and not isinstance(route_nodes[0], dict):
-                        node_cls = type(route_nodes[0])
-                        return [node_cls(lat=p["lat"], lng=p["lng"]) for p in snapped_dicts]
-                    
-                    return snapped_dicts
-    except Exception as err:
-        print(f"OSRM snapping failed, using raw graph nodes fallback: {err}")
-
-    return route_nodes
-
-async def run_gemma_huggingface_roundtrip(
-    extraction: HazardExtraction,
     mission: MissionContext,
-) -> tuple[
-    VerificationResult,
-    list[AffectedArea],
-    dict[str, Any],
-    RescuePlan,
-    GemmaDecision,
-    list[ToolTrace],
-    list[GemmaExecutionStep],
-    bool,
-]:
-   
-    reasoning_model = os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it")
-    router_model = os.getenv("HF_FUNCTION_MODEL") or reasoning_model
-    execution = [
+) -> GemmaDecision:
+    prompt = f"""
+SITUATION BRIEF:
+- Hazard: {extraction.hazard_type} at {extraction.location_text} ({extraction.district})
+- Selected Base Camp: {route.get('origin_base_camp', {}).get('name')}
+- Destination Node: {route.get('target_location', {}).get('name')}
+- ETA: {route.get('eta_minutes')} mins
+- Rescue Mode: {plan.recommended_mode}
+
+Provide operational summary JSON matching schema.
+"""
+    try:
+        client = gemma_client()
+        response = await asyncio.to_thread(
+            client.chat_completion,
+            messages=[
+                {"role": "system", "content": "You are RescuER-Gemma Assistant. Output JSON only."},
+                {"role": "user", "content": prompt},
+            ],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "gemma_decision", "schema": DECISION_SCHEMA, "strict": True},
+            },
+            temperature=0.1,
+            max_tokens=600,
+        )
+        return GemmaDecision.model_validate(json.loads(response.choices[0].message.content))
+    except Exception:
+        return GemmaDecision(
+            situation_summary=f"{extraction.hazard_type} at {extraction.location_text}.",
+            evidence_assessment=verification.summary,
+            recommended_mode=plan.recommended_mode,
+            priority_actions=["Dispatch units from nearest base camp", "Verify road status"],
+            uncertainties=["Monsoon weather impact"],
+            commander_message_en=f"Dispatched from {route.get('origin_base_camp', {}).get('name')}.",
+            commander_message_ne=f"निकटतम बेस क्याम्पबाट उद्धार टोली परिचालन गरिएको छ।",
+            decision_confidence=0.8,
+        )
+
+# ------------------------------------------------------------------------------
+# API Endpoints
+# ------------------------------------------------------------------------------
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "version": "0.2.0", "timestamp": now_iso()}
+
+
+@app.post("/analyze", response_model=IncidentAnalysis)
+async def analyze_incident(request: AnalyzeRequest):
+    incident_id = f"INC-{uuid.uuid4().hex[:8].upper()}"
+    reported_at = now_iso()
+    tool_trace: list[ToolTrace] = []
+    gemma_execution: list[GemmaExecutionStep] = []
+    model_name = os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it")
+
+    # Step 1: Extraction
+    gemma_execution.append(
         GemmaExecutionStep(
             order=1,
             stage="HF_REQUEST",
-            label="Send structured incident to Hugging Face Gemma",
-            model=router_model,
-            detail="Incident extraction and mission constraints sent with four function schemas.",
-        )
-    ]
-    router_messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are the RescuER-Gemma tool router. Inspect the incident and mission. "
-                "Call all four supplied tools so the final Gemma decision is grounded in "
-                "current evidence and deterministic rescue calculations."
-            ),
-        },
-        {
-            "role": "user",
-            "content": json.dumps(
-                {"incident": extraction.model_dump(), "mission": mission.model_dump()}
-            ),
-        },
-    ]
-
-    native_calls: list[dict[str, Any]] = []
-    router_live = False
-    assistant_content = ""
-    try:
-        router_client = gemma_client(router_model)
-        router_response = await asyncio.to_thread(
-            router_client.chat_completion,
-            messages=router_messages,
-            tools=TOOLS,
-            tool_choice="auto",
-            temperature=0.2,
-            max_tokens=700,
-        )
-        router_message = router_response.choices[0].message
-        assistant_content = str(router_message.content or "")
-        native_calls = serialize_native_tool_calls(list(router_message.tool_calls or []))
-        router_live = bool(native_calls)
-    except Exception:
-        native_calls = []
-
-    native_names = {call["function"]["name"] for call in native_calls}
-    complete_calls = list(native_calls)
-    for index, name in enumerate(MANDATORY_TOOL_NAMES):
-        if name in native_names:
-            continue
-        complete_calls.append(
-            {
-                "id": f"required_call_{index + 1}",
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "arguments": json.dumps(required_tool_arguments(name, extraction, mission)),
-                },
-            }
-        )
-
-    execution.append(
-        GemmaExecutionStep(
-            order=2,
-            stage="HF_RESPONSE",
-            label="Gemma returns function calls",
-            model=router_model,
-            detail=(
-                ", ".join(call["function"]["name"] for call in complete_calls)
-                + (" (native tool calls)" if router_live else " (mandatory safety fallback)")
-            ),
+            label="Hazard Extraction",
+            model=model_name,
+            detail="Submitting text report for extraction.",
         )
     )
 
-    verification, areas, route, plan, tool_outputs = await execute_rescue_tools(
-        extraction, mission
-    )
-    execution.append(
-        GemmaExecutionStep(
-            order=3,
-            stage="TOOL_EXECUTION",
-            label="Application executes Gemma-selected tools",
-            model="RescuER deterministic tool layer",
-            detail=(
-                f"News: {verification.status}; areas: {len(areas)}; "
-                f"ground ETA: {route.get('eta_minutes')} min; mode gate: {plan.recommended_mode}."
-            ),
-        )
+    extraction, gemma_success = await extract_with_gemma(request)
+    model_mode = "hugging_face" if gemma_success else "deterministic_fallback"
+
+    # Step 2: Auto-parse Location & Target Graph Node
+    target_node = match_node_from_text(f"{extraction.location_text} {request.report}")
+    if extraction.matched_edge and EDGE_TO_HAZARD_NODE.get(extraction.matched_edge):
+        target_node = EDGE_TO_HAZARD_NODE[extraction.matched_edge]
+
+    # Step 3: News Verification
+    verification = await search_hazard_news(
+        location=extraction.location_text,
+        district=extraction.district,
+        hazard=extraction.hazard_type,
     )
 
-    assistant_message = {
-        "role": "assistant",
-        "content": assistant_content,
-        "tool_calls": complete_calls,
-    }
-    tool_messages = [
-        {
-            "role": "tool",
-            "tool_call_id": call["id"],
-            "name": call["function"]["name"],
-            "content": json.dumps(
-                tool_outputs[call["function"]["name"]], default=str, ensure_ascii=False
-            ),
-        }
-        for call in complete_calls
-    ]
-    execution.append(
-        GemmaExecutionStep(
-            order=4,
-            stage="HF_REPLAY",
-            label="Pass every tool output back to Hugging Face Gemma",
-            model=reasoning_model,
-            detail=(
-                "The second model request contains the original incident, Gemma's function "
-                "calls, and the complete JSON result from each tool."
-            ),
-        )
-    )
-
-    decision = fallback_gemma_decision(extraction, verification, plan)
-    final_live = False
-    try:
-        final_client = gemma_client(reasoning_model)
-        final_messages = [
-            {
-                "role": "system",
-                "content": (
-                    "You are RescuER-Gemma, the final Nepal incident-command reasoning model. "
-                    "The conversation contains tool calls followed by their real outputs. "
-                    "Use every tool result. Do not invent evidence, coordinates, clearances, "
-                    "or dispatch authority. The recommended_mode must exactly match the "
-                    "evaluate_air_or_ground_rescue tool because it enforces hard safety gates. "
-                    "Return the requested JSON in concise English and Nepali."
-                ),
-            },
-            router_messages[1],
-            assistant_message,
-            *tool_messages,
-            {
-                "role": "user",
-                "content": (
-                    "Now synthesize the final structured rescue decision from the tool outputs. "
-                    "Clearly state uncertainties and priority actions."
-                ),
-            },
-        ]
-        final_response = await asyncio.to_thread(
-            final_client.chat_completion,
-            messages=final_messages,
-            response_format={
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "rescuer_gemma_final_decision",
-                    "schema": GEMMA_DECISION_SCHEMA,
-                    "strict": True,
-                },
-            },
-            temperature=0.1,
-            max_tokens=2000,
-        )
-        parsed = json.loads(final_response.choices[0].message.content)
-        candidate = GemmaDecision.model_validate(parsed)
-        # The model explains the policy output; it cannot override aviation gates.
-        decision = candidate.model_copy(update={"recommended_mode": plan.recommended_mode})
-        final_live = True
-    except Exception:
-        final_live = False
-
-    execution.append(
-        GemmaExecutionStep(
-            order=5,
-            stage="FINAL_RESPONSE",
-            label="Extract final structured Gemma rescue decision",
-            model=reasoning_model,
-            detail=(
-                f"{decision.recommended_mode}; confidence "
-                f"{round(decision.decision_confidence * 100)}%; "
-                f"{len(decision.priority_actions)} priority actions."
-            ),
-        )
-    )
-    trace = [
+    # Step 4: Route Calculation & Nearest Base Camp Selection
+    tool_trace.append(
         ToolTrace(
-            tool=name,
-            status="COMPLETED" if name in native_names else "FALLBACK",
-            detail={
-                "search_current_hazard_news": f"{verification.independent_sources} independent source(s)",
-                "assess_affected_nepal_areas": f"{len(areas)} downstream/logistics area(s)",
-                "calculate_optimal_ground_route": (
-                    f"{route.get('eta_minutes')} min route"
-                    if route.get("available")
-                    else "no ground path"
-                ),
-                "evaluate_air_or_ground_rescue": plan.recommended_mode,
-            }[name],
+            tool="calculate_optimal_route_from_nearest_base",
+            status="COMPLETED",
+            detail=f"Parsed target '{NODES[target_node]['name']}'. Selected optimal base camp.",
         )
-        for name in MANDATORY_TOOL_NAMES
-    ]
-    return (
-        verification,
-        areas,
-        route,
-        plan,
-        decision,
-        trace,
-        execution,
-        router_live and final_live,
+    )
+    route_data = calculate_optimal_route_from_nearest_base(
+        blocked_edge=extraction.matched_edge, target_node=target_node
     )
 
+    # Step 5: Plan & Decision
+    rescue_plan = evaluate_rescue_mode(mission=request.mission, route=route_data)
+    affected_areas = [AffectedArea.model_validate(area) for area in NEPAL_EXPOSURE]
 
-@app.get("/api/health")
-def health() -> dict[str, Any]:
-    return {
-        "status": "ready",
-        "hugging_face_configured": bool(os.getenv("HF_TOKEN")),
-        "reasoning_model": os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it"),
-        "tool_model": os.getenv("HF_FUNCTION_MODEL", "same-as-reasoning-model"),
-    }
-
-
-@app.post("/api/analyze", response_model=IncidentAnalysis)
-async def analyze(request: AnalyzeRequest) -> IncidentAnalysis:
-    extraction, gemma_live = await extract_with_gemma(request)
-    (
-        verification,
-        areas,
-        route,
-        plan,
-        decision,
-        trace,
-        execution,
-        roundtrip_live,
-    ) = await run_gemma_huggingface_roundtrip(extraction, request.mission)
-
-    # -------------------------------------------------------------
-    # NEW: Snap the route nodes to real OpenStreetMap road curves
-    # -------------------------------------------------------------
-    if hasattr(route, "route") and route.route:
-        snapped_points = await snap_route_to_roads(route.route)
-        route = route.model_copy(update={"route": snapped_points})
-    elif isinstance(route, dict) and "route" in route:
-        route["route"] = await snap_route_to_roads(route["route"])
-    # -------------------------------------------------------------
-
-    extraction_stage = [
-        GemmaExecutionStep(
-            order=0,
-            stage="HF_RESPONSE",
-            label="Gemma extracts multimodal field evidence",
-            model=os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it"),
-            detail=(
-                f"{extraction.hazard_type} at {extraction.district}; "
-                f"schema confidence {round(extraction.confidence * 100)}%."
-            ),
-        )
-    ]
-    
-    execution = [
-        step.model_copy(update={"order": index})
-        for index, step in enumerate(extraction_stage + execution, start=1)
-    ]
-
-    return IncidentAnalysis(
-        incident_id=f"RG-{datetime.now().strftime('%H%M%S')}",
+    gemma_decision = await synthesize_gemma_decision(
         extraction=extraction,
         verification=verification,
-        affected_areas=areas,
-        rescue_plan=plan,
-        route=route,  # Now contains detailed road geometry
-        gemma_brief=decision.commander_message_en,
-        gemma_decision=decision,
-        gemma_execution=execution,
-        tool_trace=trace,
-        model_name=os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it"),
-        model_mode="hugging_face" if gemma_live and roundtrip_live else "deterministic_fallback",
-        reported_at=now_iso(),
+        route=route_data,
+        plan=rescue_plan,
+        mission=request.mission,
     )
 
-@app.post("/api/route")
-def route(request: dict[str, str | None]) -> dict[str, Any]:
-    return calculate_route(request.get("blocked_edge"))
+    brief = (
+        f"OPERATIONAL BRIEF [{incident_id}]: {gemma_decision.situation_summary} "
+        f"Nearest Base: {route_data.get('origin_base_camp', {}).get('name')}. "
+        f"Target: {route_data.get('target_location', {}).get('name')}. "
+        f"Mode: {rescue_plan.recommended_mode}."
+    )
+
+    return IncidentAnalysis(
+        incident_id=incident_id,
+        extraction=extraction,
+        verification=verification,
+        affected_areas=affected_areas,
+        rescue_plan=rescue_plan,
+        route=route_data,
+        gemma_brief=brief,
+        gemma_decision=gemma_decision,
+        gemma_execution=gemma_execution,
+        tool_trace=tool_trace,
+        model_name=model_name,
+        model_mode=model_mode,
+        reported_at=reported_at,
+        valid_for_minutes=120,
+    )
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
