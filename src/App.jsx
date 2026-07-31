@@ -76,7 +76,8 @@ function normalizeAnalysis(data, { photo, audio, report }) {
   const extraction = data?.extraction || {};
   const routeData = data?.route || {};
   const rescuePlan = data?.rescue_plan || {};
-  const affectedAreas = data?.affected_areas || {};
+  const source = data?.source || {};
+  const resolvedLocation = data?.resolved_location || {};
 
   // Backend now provides pre-snapped road coordinates in routeData.route
   const routePoints = Array.isArray(routeData.route) ? routeData.route : [];
@@ -85,9 +86,8 @@ function normalizeAnalysis(data, { photo, audio, report }) {
   const originLat = routePoints[0]?.lat ?? 27.6325;
   const originLng = routePoints[0]?.lng ?? 85.5214;
 
-  // Hazard location defaults to Punyamata Bridge if not explicitly specified
-  const hazardLat = affectedAreas?.latitude ?? extraction?.latitude ?? 27.6269;
-  const hazardLng = affectedAreas?.longitude ?? extraction?.longitude ?? 85.5700;
+  const hazardLat = resolvedLocation.latitude ?? routeData.target_location?.lat ?? null;
+  const hazardLng = resolvedLocation.longitude ?? routeData.target_location?.lng ?? null;
 
   return {
     ...data,
@@ -119,25 +119,24 @@ function normalizeAnalysis(data, { photo, audio, report }) {
       safety_checks: Array.isArray(rescuePlan.safety_checks) ? rescuePlan.safety_checks : [],
     },
 
-    // Construct resolved_location for map markers and header status
+    // Use the backend location decision for map markers and header status
     resolved_location: {
-      status: extraction.matched_edge ? "RESOLVED" : "NEEDS_CONFIRMATION",
-      display_name: extraction.location_text
-        ? `${extraction.location_text}${extraction.district ? `, ${extraction.district}` : ""}`
-        : "Punyamata Bridge, Dhulikhel",
-      source: extraction.matched_edge ? "GROUND_MATCH" : "LANDMARK_TEXT",
-      confidence: extraction.confidence ?? 0,
+      status: resolvedLocation.status || "NEEDS_CONFIRMATION",
+      display_name: resolvedLocation.display_name || extraction.location_text || "Location not provided",
+      source: resolvedLocation.source || source.location_method || "LANDMARK_TEXT",
+      confidence: resolvedLocation.confidence ?? extraction.confidence ?? 0,
       latitude: hazardLat,
       longitude: hazardLng,
       origin_latitude: originLat,
       origin_longitude: originLng,
+      note: resolvedLocation.note || "Location confirmation is required before routing.",
     },
 
     // Receipt details for the sidebar panel
     input_receipt: {
       receipt_id: data?.incident_id || "RG-000000",
-      channel: "APF_RADIO",
-      location_method: "LANDMARK_TEXT",
+      channel: source.channel || "APF_RADIO",
+      location_method: source.location_method || "LANDMARK_TEXT",
       message_characters: report?.length || 0,
       photo_attached: Boolean(photo),
       voice_attached: Boolean(audio),
@@ -294,10 +293,15 @@ export default function App() {
 
   useEffect(() => {
     fetch("/api/health")
-      .then((response) => response.json())
+      .then((response) => response.ok ? response.json() : Promise.reject())
       .then(setReadiness)
       .catch(() => setReadiness({ live_ready: false, status: "not_ready" }));
-    }, []);
+
+    fetch("/api/evaluation/latest")
+      .then((response) => response.ok ? response.json() : Promise.reject())
+      .then(setEvaluation)
+      .catch(() => setEvaluation({ status: "NOT_RUN", run_valid: false }));
+  }, []);
 
   async function extractReport() {
     if (!report.trim() && !photo && !audio) return;
@@ -357,12 +361,14 @@ export default function App() {
       }
       const data = await response.json();
       setResult(normalizeAnalysis(data, { photo, audio, report }));
-      setBackendMode("Live Gemma on Hugging Face");
+      setBackendMode(
+        data.model_mode === "hugging_face"
+          ? "Live Gemma on Hugging Face"
+          : "Deterministic fallback",
+      );
       setPhase("review");
     } catch (error) {
-      setAnalysisError(
-        `${error.message}. No result was generated because fallback mode is disabled.`,
-      );
+      setAnalysisError(error.message);
       setPhase("input");
     }
   }
@@ -521,8 +527,8 @@ export default function App() {
             <div className={`live-readiness ${readiness?.live_ready ? "ready" : "blocked"}`}>
               <ShieldCheck size={15} />
               <div>
-              
-      
+                <strong>{readiness?.live_ready ? "Live pipeline configured" : "Live pipeline needs configuration"}</strong>
+                <span>{readiness?.live_ready ? readiness.model_name : "Add HF_TOKEN to Backend/.env and restart the API."}</span>
               </div>
             </div>
 
@@ -897,7 +903,11 @@ export default function App() {
           <div className="validation-grid">
             <article>
               <span>CONTROLLED BENCHMARK</span>
-              <strong>{evaluation.run_valid ? `${evaluation.completed_cases}/40` : "40 cases ready"}</strong>
+              <strong>{evaluation.run_valid
+                ? `${evaluation.completed_cases}/${evaluation.requested_cases}`
+                : evaluation.requested_cases
+                  ? `${evaluation.requested_cases} cases ready`
+                  : "Evaluation not run"}</strong>
               <p>Balanced Nepali/English prompts across Arniko, Prithvi and Siddhartha. Synthetic cases are clearly labeled.</p>
               {evaluation.run_valid ? (
                 <dl>

@@ -1,19 +1,28 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal
+from pathlib import Path
+from typing import Any, Literal
 
 import httpx
 import networkx as nx
 import requests
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import InferenceClient
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+BACKEND_DIR = Path(__file__).resolve().parent
+EVALUATION_RESULTS_PATH = BACKEND_DIR / "evaluation" / "latest-results.json"
+
+load_dotenv(BACKEND_DIR / ".env")
 
 app = FastAPI(title="RescuER-Gemma Command API", version="0.2.0")
 
@@ -35,12 +44,41 @@ class MissionContext(BaseModel):
     landing_zone_confirmed: bool = False
     aviation_weather: Literal["CLEAR", "LIMITED_WINDOW", "UNSAFE", "UNKNOWN"] = "UNKNOWN"
     daylight: bool = True
+    team_name: str | None = Field(default=None, max_length=120)
+    team_latitude: float | None = Field(default=None, ge=-90, le=90)
+    team_longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+class ReportSource(BaseModel):
+    channel: Literal["APF_RADIO", "CITIZEN_APP", "CONTROL_ROOM"] = "APF_RADIO"
+    reporter_role: Literal["APF_OFFICER", "CITIZEN", "DISPATCHER"] = "APF_OFFICER"
+    location_method: Literal[
+        "LANDMARK_TEXT", "DEVICE_GPS", "MAP_PIN", "PHOTO_EXIF", "REGISTERED_CCTV"
+    ] = "LANDMARK_TEXT"
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    reporter_verified: bool = False
+
+    @model_validator(mode="after")
+    def validate_coordinate_pair(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together")
+        return self
 
 
 class AnalyzeRequest(BaseModel):
-    report: str = Field(min_length=3, max_length=3000)
+    report: str = Field(default="", max_length=3000)
     photo_data_url: str | None = Field(default=None, max_length=8_000_000)
+    audio_data_url: str | None = Field(default=None, max_length=16_000_000)
+    audio_mime_type: str | None = Field(default=None, max_length=100)
     mission: MissionContext = Field(default_factory=MissionContext)
+    source: ReportSource = Field(default_factory=ReportSource)
+
+    @model_validator(mode="after")
+    def require_evidence(self):
+        if not self.report.strip() and not self.photo_data_url and not self.audio_data_url:
+            raise ValueError("report text, a photo, or a voice recording is required")
+        return self
 
 
 class HazardExtraction(BaseModel):
@@ -112,7 +150,19 @@ class GemmaExecutionStep(BaseModel):
     detail: str
 
 
+class ResolvedLocation(BaseModel):
+    status: Literal["RESOLVED", "NEEDS_CONFIRMATION"]
+    display_name: str
+    source: str
+    confidence: float = Field(ge=0, le=1)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    note: str
+
+
 class IncidentAnalysis(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     incident_id: str
     extraction: HazardExtraction
     verification: VerificationResult
@@ -125,8 +175,20 @@ class IncidentAnalysis(BaseModel):
     tool_trace: list[ToolTrace]
     model_name: str
     model_mode: Literal["hugging_face", "deterministic_fallback"]
+    source: ReportSource
+    audio_transcript: str | None = None
+    resolved_location: ResolvedLocation
     reported_at: str
     valid_for_minutes: int = 120
+
+
+class EvaluationExtraction(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    extraction: HazardExtraction
+    resolved_location: ResolvedLocation
+    model_name: str
+    model_mode: Literal["hugging_face"]
 
 # ------------------------------------------------------------------------------
 # Graph Constants & Topology
@@ -226,6 +288,63 @@ NEPAL_EXPOSURE = [
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def nearest_graph_node(latitude: float, longitude: float) -> str:
+    candidate_nodes = {
+        node_id: node
+        for node_id, node in NODES.items()
+        if not node_id.startswith("base")
+    }
+    return min(
+        candidate_nodes,
+        key=lambda node_id: (
+            (candidate_nodes[node_id]["lat"] - latitude) ** 2
+            + (candidate_nodes[node_id]["lng"] - longitude) ** 2
+        ),
+    )
+
+
+def resolve_incident_location(
+    extraction: HazardExtraction,
+    source: ReportSource,
+    target_node: str,
+) -> ResolvedLocation:
+    if source.latitude is not None and source.longitude is not None:
+        confidence = 1.0 if source.reporter_verified else 0.85
+        return ResolvedLocation(
+            status="RESOLVED",
+            display_name=extraction.location_text.strip() or "Reported coordinates",
+            source=source.location_method,
+            confidence=confidence,
+            latitude=source.latitude,
+            longitude=source.longitude,
+            note="Coordinates came from reporter metadata and were not generated by the model.",
+        )
+
+    if extraction.matched_edge:
+        node = NODES[target_node]
+        return ResolvedLocation(
+            status="RESOLVED",
+            display_name=(
+                f"{extraction.location_text}, {extraction.district}"
+                if extraction.district != "Unknown"
+                else extraction.location_text
+            ),
+            source="LANDMARK_TEXT",
+            confidence=extraction.confidence,
+            latitude=node["lat"],
+            longitude=node["lng"],
+            note="The reported landmark was matched to a configured road graph node.",
+        )
+
+    return ResolvedLocation(
+        status="NEEDS_CONFIRMATION",
+        display_name=extraction.location_text.strip() or "Location not provided",
+        source=source.location_method,
+        confidence=extraction.confidence,
+        note="Provide trusted coordinates or a recognized landmark before using the map.",
+    )
 
 
 def match_node_from_text(text: str) -> str:
@@ -480,6 +599,45 @@ def gemma_client(model: str | None = None) -> InferenceClient:
         provider=os.getenv("HF_PROVIDER", "auto"),
         token=token,
     )
+
+
+def decode_audio_data_url(data_url: str) -> bytes:
+    try:
+        header, encoded_audio = data_url.split(",", 1)
+    except ValueError as exc:
+        raise ValueError("voice recording must be a data URL") from exc
+
+    if not header.startswith("data:audio/") or ";base64" not in header:
+        raise ValueError("voice recording must contain base64 audio")
+
+    try:
+        audio_bytes = base64.b64decode(encoded_audio, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("voice recording contains invalid base64 data") from exc
+
+    if not audio_bytes:
+        raise ValueError("voice recording is empty")
+    return audio_bytes
+
+
+async def transcribe_voice_report(audio_data_url: str) -> str:
+    audio_bytes = decode_audio_data_url(audio_data_url)
+    model_name = os.getenv("HF_ASR_MODEL", "openai/whisper-large-v3")
+    try:
+        result = await asyncio.to_thread(
+            gemma_client(model_name).automatic_speech_recognition,
+            audio_bytes,
+        )
+    except Exception as exc:
+        print(f"Voice transcription failed: {exc}")
+        raise RuntimeError("Voice transcription is currently unavailable") from exc
+
+    transcript = getattr(result, "text", None)
+    if transcript is None and isinstance(result, dict):
+        transcript = result.get("text")
+    if not isinstance(transcript, str) or not transcript.strip():
+        raise RuntimeError("Voice transcription returned no text")
+    return transcript.strip()
 
 
 INCIDENT_SCHEMA = {
@@ -764,7 +922,63 @@ Provide operational summary JSON matching schema.
 
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok", "version": "0.2.0", "timestamp": now_iso()}
+    token_configured = bool(os.getenv("HF_TOKEN") or os.getenv("HF_TOKEnn"))
+    return {
+        "status": "ready" if token_configured else "not_ready",
+        "live_ready": token_configured,
+        "version": "0.2.0",
+        "model_name": os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it"),
+        "asr_model_name": os.getenv("HF_ASR_MODEL", "openai/whisper-large-v3"),
+        "timestamp": now_iso(),
+    }
+
+
+@app.get("/api/evaluation/latest")
+def latest_evaluation():
+    if not EVALUATION_RESULTS_PATH.exists():
+        return {
+            "status": "NOT_RUN",
+            "run_valid": False,
+            "requested_cases": 0,
+            "completed_cases": 0,
+        }
+    try:
+        return json.loads(EVALUATION_RESULTS_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Latest evaluation results are unreadable") from exc
+
+
+@app.post("/api/evaluation/extract", response_model=EvaluationExtraction)
+async def evaluate_extraction(request: AnalyzeRequest):
+    extraction, gemma_success = await extract_with_gemma(request)
+    if not gemma_success:
+        raise HTTPException(
+            status_code=503,
+            detail="Live Gemma extraction is required for evaluation",
+        )
+
+    if request.source.latitude is not None and request.source.longitude is not None:
+        target_node = nearest_graph_node(
+            request.source.latitude,
+            request.source.longitude,
+        )
+    else:
+        target_node = match_node_from_text(
+            f"{extraction.location_text} {request.report}"
+        )
+        if extraction.matched_edge and EDGE_TO_HAZARD_NODE.get(extraction.matched_edge):
+            target_node = EDGE_TO_HAZARD_NODE[extraction.matched_edge]
+
+    return EvaluationExtraction(
+        extraction=extraction,
+        resolved_location=resolve_incident_location(
+            extraction,
+            request.source,
+            target_node,
+        ),
+        model_name=os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it"),
+        model_mode="hugging_face",
+    )
 
 
 @app.post("/api/analyze", response_model=IncidentAnalysis)
@@ -774,11 +988,40 @@ async def analyze_incident(request: AnalyzeRequest):
     tool_trace: list[ToolTrace] = []
     gemma_execution: list[GemmaExecutionStep] = []
     model_name = os.getenv("HF_GEMMA_MODEL", "google/gemma-3-27b-it")
+    audio_transcript = None
+    effective_request = request
+
+    if request.audio_data_url:
+        gemma_execution.append(
+            GemmaExecutionStep(
+                order=1,
+                stage="HF_REQUEST",
+                label="Voice Transcription",
+                model=os.getenv("HF_ASR_MODEL", "openai/whisper-large-v3"),
+                detail="Submitting the voice recording for speech-to-text transcription.",
+            )
+        )
+        try:
+            audio_transcript = await transcribe_voice_report(request.audio_data_url)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        combined_report = "\n\n".join(
+            part for part in (request.report.strip(), audio_transcript) if part
+        )
+        effective_request = request.model_copy(update={"report": combined_report})
+        tool_trace.append(
+            ToolTrace(
+                tool="automatic_speech_recognition",
+                status="COMPLETED",
+                detail="Voice evidence was transcribed before hazard extraction.",
+            )
+        )
 
     # Step 1: Extraction
     gemma_execution.append(
         GemmaExecutionStep(
-            order=1,
+            order=len(gemma_execution) + 1,
             stage="HF_REQUEST",
             label="Hazard Extraction",
             model=model_name,
@@ -786,13 +1029,26 @@ async def analyze_incident(request: AnalyzeRequest):
         )
     )
 
-    extraction, gemma_success = await extract_with_gemma(request)
+    extraction, gemma_success = await extract_with_gemma(effective_request)
     model_mode = "hugging_face" if gemma_success else "deterministic_fallback"
 
     # Step 2: Auto-parse Location & Target Graph Node
-    target_node = match_node_from_text(f"{extraction.location_text} {request.report}")
-    if extraction.matched_edge and EDGE_TO_HAZARD_NODE.get(extraction.matched_edge):
-        target_node = EDGE_TO_HAZARD_NODE[extraction.matched_edge]
+    if request.source.latitude is not None and request.source.longitude is not None:
+        target_node = nearest_graph_node(
+            request.source.latitude,
+            request.source.longitude,
+        )
+    else:
+        target_node = match_node_from_text(
+            f"{extraction.location_text} {effective_request.report}"
+        )
+        if extraction.matched_edge and EDGE_TO_HAZARD_NODE.get(extraction.matched_edge):
+            target_node = EDGE_TO_HAZARD_NODE[extraction.matched_edge]
+    resolved_location = resolve_incident_location(
+        extraction,
+        request.source,
+        target_node,
+    )
 
     # Step 3: News Verification
     verification = await search_hazard_news(
@@ -845,6 +1101,9 @@ async def analyze_incident(request: AnalyzeRequest):
         tool_trace=tool_trace,
         model_name=model_name,
         model_mode=model_mode,
+        source=request.source,
+        audio_transcript=audio_transcript,
+        resolved_location=resolved_location,
         reported_at=reported_at,
         valid_for_minutes=120,
     )

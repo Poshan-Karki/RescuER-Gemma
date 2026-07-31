@@ -9,6 +9,7 @@ myenv/
 Backend/__pycache__/
 *.pyc
 cache/
+Backend/evaluation/latest-results.json
 
 .DS_Store
 Thumbs.db

@@ -3,27 +3,26 @@
 Live-only hackathon prototype that turns Nepali/English monsoon field evidence
 into grounded incident intelligence and closure-aware rescue routes.
 
-## What is genuinely live
+## What the pipeline does
 
 1. A citizen or responder sends text, a phone photograph, or a browser-recorded
-   voice clip to `POST /api/incidents/report`. A routed Hugging Face ASR tool
-   converts voice to a grounded transcript because the served Gemma 4 26B
-   checkpoint does not contain the audio encoder available in smaller variants.
-2. Hugging Face serves `google/gemma-4-26B-A4B-it` and returns a
-   schema-validated hazard,
-   location clue, obstruction level, severity, and confidence.
-3. A second Gemma tool-routing request must natively call all four tools:
-   current-news retrieval, affected-area assessment, live road routing, and
-   air-versus-ground safety assessment.
-4. The application executes those tools. OSMnx downloads a bounded
-   OpenStreetMap drive graph, calculates the original route, removes the nearest
-   reported hazard edge, and calculates the updated route.
-5. Every tool result is returned to Hugging Face with its tool-call ID. Gemma
-   produces the final schema-constrained English/Nepali command brief.
+   voice clip to `POST /api/analyze`.
+2. Hugging Face speech recognition transcribes voice evidence before hazard
+   extraction.
+3. The configured Gemma model returns a schema-validated hazard, location clue,
+   obstruction level, severity, and confidence.
+4. Reporter GPS, photo EXIF coordinates, or an operator map pin take precedence
+   over a model-extracted landmark.
+5. A live GDELT query checks for related recent coverage. A lack of matching
+   coverage does not invalidate a field report.
+6. NetworkX calculates a route across the configured demonstration graph. OSRM
+   is used only to snap the route display to roads and falls back to graph
+   geometry when unavailable.
+7. Gemma produces the final schema-constrained English and Nepali command brief.
 
-There is no offline/demo analysis response. If extraction, native tool calling,
-or final Gemma reasoning fails, the API returns HTTP 503 and the interface says
-that no analysis was generated.
+If live Gemma extraction is unavailable, the normal analysis endpoint labels
+its deterministic fallback result. The controlled evaluation endpoint rejects
+fallback output so benchmark results cannot be imputed.
 
 Gemma never generates latitude/longitude, calculates graph paths, authorizes
 dispatch, or bypasses aviation safety gates.
@@ -39,31 +38,25 @@ The browser supports:
 - landmark inside typed or spoken Nepali/English;
 - APF radio, citizen app, or control-room source metadata.
 
-Location trust order is source GPS/registered CCTV, operator pin, geocoded
-Gemma landmark, then `NEEDS_CONFIRMATION`. A generic photograph without GPS,
-text, or a recognizable landmark must not create a map point or route.
+Location trust order is reporter GPS or photo EXIF, operator pin, a configured
+landmark match, then `NEEDS_CONFIRMATION`. A generic photograph without GPS,
+text, or a recognizable landmark does not create a map point.
 
 ## Nepal routing coverage
 
-`Backend/corridors.py` configures three bounded demonstration corridors:
+`Backend/main.py` contains a bounded demonstration graph around Banepa,
+Dhulikhel, Panchkhal, Dolalghat, Panauti, Manthali, and Melamchi. These are demo
+nodes and base camps, not an official APF deployment map.
 
-- Arniko Highway: Bhaktapur, Kavrepalanchok, Sindhupalchok;
-- Prithvi Highway: Kathmandu, Dhading, Chitwan, Tanahun, Gorkha;
-- Siddhartha Highway: Rupandehi, Palpa, Syangja, Kaski.
-
-The operator chooses a clearly labeled *demo staging origin*. It is not
-presented as an official APF base. Routes are calculated from live OSM data
-using travel-time Dijkstra. The output reports original ETA, updated ETA,
-distances, and signed time difference. A longer safe diversion is reported as
-a penalty; the prototype does not invent avoided waiting time. Edges with
-missing OSM speed metadata use a visible 35 km/h demo fallback, while tagged
-speeds remain authoritative.
+Routes use weighted Dijkstra across the configured graph. A reported blocked
+edge is removed before recalculation. The output includes baseline and updated
+geometry, ETA, distance, and the selected configured base camp.
 
 ## Controlled evaluation
 
-`Backend/evaluation/incidents.json` contains 40 synthetic, controlled cases:
-Nepali/English reports across all three corridors plus explicit refusal cases.
-They are test prompts, not reports of real events.
+`Backend/evaluation/incidents.json` contains eight synthetic, controlled cases
+with Nepali and English reports plus explicit location-refusal cases. They are
+test prompts, not reports of real events.
 
 Start the live API, then run:
 
