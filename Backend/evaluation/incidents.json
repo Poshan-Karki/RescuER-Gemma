@@ -1,0 +1,102 @@
+{
+  "dataset_name": "RescuER-Gemma controlled extraction cases",
+  "dataset_type": "synthetic_hackathon_evaluation",
+  "cases": [
+    {
+      "id": "en-punyamata-landslide",
+      "language": "English",
+      "input_type": "text",
+      "report": "A landslide near Punyamata Bridge has fully blocked the Araniko Highway.",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      }
+    },
+    {
+      "id": "ne-punyamata-landslide",
+      "language": "Nepali",
+      "input_type": "text",
+      "report": "पुण्यमाता खोला नजिक ठूलो पहिरो गएको छ। अरनिको राजमार्ग पुरै बन्द छ।",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      }
+    },
+    {
+      "id": "en-panchkhal-flood",
+      "language": "English",
+      "input_type": "text",
+      "report": "Flash flooding at Panchkhal is partially blocking traffic.",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      }
+    },
+    {
+      "id": "ne-panchkhal-flood",
+      "language": "Nepali",
+      "input_type": "text",
+      "report": "पाँचखाल नजिक बाढीले सडक आंशिक रूपमा बन्द गरेको छ।",
+      "expected": {
+        "hazard_type": "FLASH_FLOOD",
+        "district": "Kavrepalanchok",
+        "obstruction": "PARTIAL",
+        "should_resolve_location": true
+      }
+    },
+    {
+      "id": "en-dhulikhel-road-damage",
+      "language": "English",
+      "input_type": "text",
+      "report": "Road damage after Dhulikhel Chowk has closed both lanes.",
+      "expected": {
+        "hazard_type": "ROAD_DAMAGE",
+        "district": "Kavrepalanchok",
+        "obstruction": "FULL",
+        "should_resolve_location": true
+      }
+    },
+    {
+      "id": "en-barhabise-unresolved",
+      "language": "English",
+      "input_type": "text",
+      "report": "A landslide is reported somewhere near Barhabise, but the exact road location is unknown.",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Sindhupalchok",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      }
+    },
+    {
+      "id": "ne-no-location",
+      "language": "Nepali",
+      "input_type": "text",
+      "report": "पहिरो गएको छ तर स्थान पुष्टि भएको छैन।",
+      "expected": {
+        "hazard_type": "LANDSLIDE",
+        "district": "Unknown",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      }
+    },
+    {
+      "id": "blank-image-no-location",
+      "language": "English",
+      "input_type": "blank_image",
+      "report": "The road may be blocked, but no location or visible evidence is available.",
+      "expected": {
+        "hazard_type": "UNKNOWN",
+        "district": "Unknown",
+        "obstruction": "UNKNOWN",
+        "should_resolve_location": false
+      }
+    }
+  ]
+}
