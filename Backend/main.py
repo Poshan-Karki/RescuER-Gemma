@@ -762,12 +762,12 @@ Provide operational summary JSON matching schema.
 # API Endpoints
 # ------------------------------------------------------------------------------
 
-@app.get("/health")
+@app.get("/api/health")
 def health_check():
     return {"status": "ok", "version": "0.2.0", "timestamp": now_iso()}
 
 
-@app.post("/analyze", response_model=IncidentAnalysis)
+@app.post("/api/analyze", response_model=IncidentAnalysis)
 async def analyze_incident(request: AnalyzeRequest):
     incident_id = f"INC-{uuid.uuid4().hex[:8].upper()}"
     reported_at = now_iso()
