@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
 
+const ANALYZE_ENDPOINT = "/api/analyze";
+
 const SAMPLE_REPORT =
   "Dhulikhel Chowk कटेपछि पुण्यमाता खोला नजिक ठूलो पहिरो गएको छ। अरनिको राजमार्ग पुरै बन्द छ, गाडी पास हुन सक्दैन।";
 
@@ -141,7 +143,7 @@ function normalizeAnalysis(data, { photo, audio, report }) {
       message_characters: report?.length || 0,
       photo_attached: Boolean(photo),
       voice_attached: Boolean(audio),
-      api_endpoint: "/api/analyze",
+      api_endpoint: ANALYZE_ENDPOINT,
     },
   };
 }
@@ -308,7 +310,7 @@ export default function App() {
     const origin = STAGING_ORIGINS[stagingOrigin];
 
     try {
-      const response = await fetch("/api/analyze", {
+      const response = await fetch(ANALYZE_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -685,7 +687,7 @@ export default function App() {
             <div className="report-actions">
               <div className="submission-path">
                 <ShieldCheck size={14} />
-                <div><span>MESSAGE SUBMITS TO</span><code>POST /api/incidents/report</code></div>
+                <div><span>MESSAGE SUBMITS TO</span><code>POST {ANALYZE_ENDPOINT}</code></div>
               </div>
               <button
                 className="primary-btn"
